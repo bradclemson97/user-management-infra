@@ -53,6 +53,10 @@ services:
     environment:
       KEYCLOAK_AUTH_URL: http://keycloak:8080
       KEYCLOAK_ISSUER_URI: http://localhost:9000/realms/system
+      # Tokens are issued to the browser as http://localhost:9000, which is not reachable from
+      # inside this container: fetch signing keys from the keycloak service directly instead
+      # (the issuer claim is still checked against KEYCLOAK_ISSUER_URI).
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/system/protocol/openid-connect/certs
       KEYCLOAK_REALM: system
       KEYCLOAK_MANAGER_CLIENT: system-manager-service
       KEYCLOAK_MANAGER_SECRET: ${KEYCLOAK_MANAGER_SECRET:-gFdj5TMLFvvscCs5tVoFH6HrhjWrOAZE}
@@ -63,7 +67,8 @@ services:
       keycloak:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "curl -sf http://localhost:8210/actuator/health || exit 1"]
+      # The JRE image has busybox wget but no curl
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8210/actuator/health | grep -q UP"]
       interval: 15s
       timeout: 5s
       retries: 5

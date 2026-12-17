@@ -41,7 +41,9 @@ user-management-infra/
 │   └── app.conf                # Nginx server block for app.bradleyclemson.com
 ├── scripts/
 │   ├── bootstrap.sh            # Run once on a fresh EC2 instance
-│   └── deploy.sh               # Run on every deployment
+│   ├── deploy.sh               # Run on every deployment
+│   ├── reset-users.sh          # Delete all Keycloak users except the superuser
+│   └── setup-local-keycloak.sh # Configure the local Keycloak realm, clients and superuser
 └── terraform/
     ├── main.tf                 # Provider configuration
     ├── variables.tf            # Input variables
@@ -196,7 +198,12 @@ nano .env.prod   # fill in all values
    docker buildx version
    ```
 3. Run `scripts/deploy.sh`. It now pulls the new `postgres` and `keycloak` images before building.
-4. In the `system` realm, make sure the `system-manager-service` client has the **kc-admin-api** client scope as a **Default** scope (Clients > system-manager-service > Client scopes). Keycloak 26.8 returns 401 for Admin REST API calls without it. Then restart keycloak-manager (`docker restart km`) and check that `docker logs km` shows the protocol mappers being found or created, with no 401 errors.
+4. In the `system` realm, check these settings in the admin console:
+   - **Clients > system-manager-service > Client scopes:** `kc-admin-api` must be a **Default** scope. Keycloak 26.8 returns 401 for Admin REST API calls without it.
+   - **Clients > system-manager-service > Service accounts roles:** the service account needs the `realm-management` roles `manage-users`, `manage-realm` and `manage-clients`.
+   - **Realm settings > General > Unmanaged attributes:** must be **Only administrators can write**. Realms migrated from older Keycloak versions may be set to **Enabled**, which lets users edit their own `capabilities`/`systemRoles` attributes in the account console, and those values are copied into their access token.
+
+   Then restart keycloak-manager (`docker restart km`) and check that `docker logs km` shows the protocol mappers being found or created, with no 401 or 403 errors.
 5. `.env.prod` needs no changes: the compose file maps `KEYCLOAK_ADMIN`/`KEYCLOAK_ADMIN_PASSWORD` onto Keycloak 26's `KC_BOOTSTRAP_ADMIN_*` settings.
 
 ---
@@ -224,7 +231,12 @@ Expected containers: `userdb`, `keycloak`, `ums`, `acm`, `km`, `ui`.
 
 Open `https://app.bradleyclemson.com/admin` and log in with the admin credentials from `.env.prod`.
 
-Follow the same realm setup steps documented in the main project README (sections 9.1–10.0) to recreate the `system` realm, clients, groups, and superuser. The key difference from local setup is that all redirect URIs should use `https://app.bradleyclemson.com` instead of `http://localhost:3000`.
+Follow the realm setup steps in the User Management Service README (sections 9.1–9.8) to create the `system` realm, clients, group and superuser. Differences from local setup:
+
+- All redirect URIs use `https://app.bradleyclemson.com` instead of `http://localhost:3000`.
+- Let Keycloak generate the client secrets: use them for `KEYCLOAK_MANAGER_SECRET` and `KEYCLOAK_CLIENT_SECRET` in `.env.prod`. Never use the local development secret.
+- Create the superuser with the `kcadm.sh` commands in section 9.6, using the admin credentials from `.env.prod`.
+- `scripts/setup-local-keycloak.sh` is written for local development (default secrets and `localhost` URLs). Don't run it against production.
 
 After creating the `system-manager-service` and `user-management-ui` clients, copy their client secrets back into `.env.prod` and redeploy:
 
@@ -288,32 +300,37 @@ docker exec -it userdb psql -U postgres -d userdb
 
 ## Local development
 
-From the infra repo root:
+The full walkthrough, from a clean machine to logging in, is in the User Management Service README (sections 6, 9 and 10). In short, with all five repositories cloned side by side:
 
 ```bash
-docker-compose up -d   # starts postgres, keycloak, and keycloak-manager
+# 1. Postgres, Keycloak and keycloak-manager (give the Docker VM at least 4 GB of memory)
+cd ~/IdeaProjects/user-management-infra
+docker compose up -d
+docker compose ps                     # wait until all three are healthy
+
+# 2. Configure Keycloak; note the UI client secret and superuser password it prints
+./scripts/setup-local-keycloak.sh
+docker restart km                     # creates the capabilities/systemRoles protocol mappers
+
+# 3. Services, each in its own terminal, in this order
+cd ../access-control-manager/security-library && ../mvnw install -DskipTests && cd ..
+./mvnw spring-boot:run                                    # ACM on :8130
+cd ../user-management-service && ./mvnw spring-boot:run   # UMS on :8080
+cd ../user-management-ui && cp .env.example .env          # set SESSION_SECRET and KEYCLOAK_CLIENT_SECRET
+npm install && npm run dev                                # UI on http://localhost:3000
 ```
 
-`keycloak-manager` is included in the local compose because its `@PostConstruct` hook creates the Keycloak protocol mappers required for JWT permissions embedding. Without it, `capabilities` and `systemRoles` claims will be absent from access tokens and all API requests will fall back to a live ACM call for each authentication.
+`keycloak-manager` runs in Docker locally because it has to be running for its startup hook to create the Keycloak protocol mappers used for JWT permissions embedding. Without them, `capabilities` and `systemRoles` claims are absent from access tokens and every API request falls back to a live ACM call. Inside Docker it fetches Keycloak's signing keys from `http://keycloak:8080`, because the token issuer (`http://localhost:9000`) is only reachable from your machine.
 
-Then start each service locally from your IDE or CLI:
-
-```bash
-# Terminal 1
-cd ../user-management-service && ./mvnw spring-boot:run
-
-# Terminal 2
-cd ../access-control-manager && ./mvnw spring-boot:run
-
-# Terminal 3
-cd ../user-management-ui && npm run dev
-```
+The local Keycloak keeps its data inside the container. `docker compose stop`/`start` keeps the realm; `docker compose down` (or anything that recreates the container) deletes it, so re-run `scripts/setup-local-keycloak.sh` and `docker restart km` afterwards.
 
 Each Spring service exposes a Swagger UI at `GET /v1/docs` (e.g. `http://localhost:8080/v1/docs` for UMS, `http://localhost:8130/v1/docs` for ACM, `http://localhost:8210/v1/docs` for KM).
 
 ---
 
 ## Troubleshooting
+
+For local development problems, see the troubleshooting table in the User Management Service README (section 11).
 
 **Keycloak fails to start**
 
