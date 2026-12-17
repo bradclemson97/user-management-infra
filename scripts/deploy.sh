@@ -17,11 +17,17 @@ for repo in user-management-service access-control-manager keycloak-manager user
   git -C "${BASE_DIR}/${repo}" pull --ff-only
 done
 
+echo "=== Pulling updated base images (postgres, keycloak) ==="
+docker-compose \
+  -f "${INFRA_DIR}/docker-compose.prod.yml" \
+  --env-file "${ENV_FILE}" \
+  pull --ignore-buildable
+
 echo "=== Building Docker images ==="
 docker-compose \
   -f "${INFRA_DIR}/docker-compose.prod.yml" \
   --env-file "${ENV_FILE}" \
-  build --parallel
+  build --pull --parallel
 
 echo "=== Starting services ==="
 docker-compose \

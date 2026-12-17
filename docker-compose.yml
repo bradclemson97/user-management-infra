@@ -18,12 +18,13 @@ services:
       retries: 5
 
   keycloak:
-    image: quay.io/keycloak/keycloak:24.0
+    image: quay.io/keycloak/keycloak:26.8
     container_name: keycloak
     command: start-dev
     environment:
-      KEYCLOAK_ADMIN: admin
-      KEYCLOAK_ADMIN_PASSWORD: admin
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      KC_HEALTH_ENABLED: "true"
       KC_HTTP_PORT: 8080
     volumes:
       - ./keycloak-theme:/opt/keycloak/themes:ro
@@ -33,7 +34,8 @@ services:
       postgres:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "curl -sf http://localhost:8080/realms/master || exit 1"]
+      # The Keycloak image has no curl; probe the management port (9000) with bash
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q '\"status\": *\"UP\"' <&3"]
       interval: 15s
       timeout: 10s
       retries: 10
@@ -51,6 +53,10 @@ services:
     environment:
       KEYCLOAK_AUTH_URL: http://keycloak:8080
       KEYCLOAK_ISSUER_URI: http://localhost:9000/realms/system
+      # Tokens are issued to the browser as http://localhost:9000, which is not reachable from
+      # inside this container: fetch signing keys from the keycloak service directly instead
+      # (the issuer claim is still checked against KEYCLOAK_ISSUER_URI).
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/system/protocol/openid-connect/certs
       KEYCLOAK_REALM: system
       KEYCLOAK_MANAGER_CLIENT: system-manager-service
       KEYCLOAK_MANAGER_SECRET: ${KEYCLOAK_MANAGER_SECRET:-gFdj5TMLFvvscCs5tVoFH6HrhjWrOAZE}
@@ -61,7 +67,8 @@ services:
       keycloak:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "curl -sf http://localhost:8210/actuator/health || exit 1"]
+      # The JRE image has busybox wget but no curl
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8210/actuator/health | grep -q UP"]
       interval: 15s
       timeout: 5s
       retries: 5
