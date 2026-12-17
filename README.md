@@ -183,6 +183,14 @@ nano .env.prod   # fill in all values
 
 > **Never commit `.env.prod` to git.** It is listed in `.gitignore`.
 
+### Upgrading an existing server from Keycloak 24 to 26.8
+
+1. **Back up the database first.** Keycloak migrates its schema on first start and cannot be downgraded:
+   `docker exec userdb pg_dump -U postgres userdb > userdb-$(date +%F).sql`
+2. Run `scripts/deploy.sh`. It now pulls the new `postgres` and `keycloak` images before building.
+3. In the `system` realm, make sure the `system-manager-service` client has the **kc-admin-api** client scope as a **Default** scope (Clients > system-manager-service > Client scopes). Keycloak 26.8 returns 401 for Admin REST API calls without it. Then restart keycloak-manager (`docker restart km`) and check that `docker logs km` shows the protocol mappers being found or created, with no 401 errors.
+4. `.env.prod` needs no changes: the compose file maps `KEYCLOAK_ADMIN`/`KEYCLOAK_ADMIN_PASSWORD` onto Keycloak 26's `KC_BOOTSTRAP_ADMIN_*` settings.
+
 ---
 
 ### 6. Start all services
