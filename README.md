@@ -53,7 +53,7 @@ user-management-infra/
 
 Each service repository also has a `Dockerfile` added at its root:
 
-- `user-management-service/Dockerfile`
+- `user-management-service/Dockerfile` — builds `security-library` (named build context from `../access-control-manager/security-library`, see `additional_contexts`), then the main app
 - `access-control-manager/Dockerfile` — builds `security-library` first, then the main app
 - `keycloak-manager/Dockerfile`
 - `user-management-ui/Dockerfile`
@@ -187,9 +187,17 @@ nano .env.prod   # fill in all values
 
 1. **Back up the database first.** Keycloak migrates its schema on first start and cannot be downgraded:
    `docker exec userdb pg_dump -U postgres userdb > userdb-$(date +%F).sql`
-2. Run `scripts/deploy.sh`. It now pulls the new `postgres` and `keycloak` images before building.
-3. In the `system` realm, make sure the `system-manager-service` client has the **kc-admin-api** client scope as a **Default** scope (Clients > system-manager-service > Client scopes). Keycloak 26.8 returns 401 for Admin REST API calls without it. Then restart keycloak-manager (`docker restart km`) and check that `docker logs km` shows the protocol mappers being found or created, with no 401 errors.
-4. `.env.prod` needs no changes: the compose file maps `KEYCLOAK_ADMIN`/`KEYCLOAK_ADMIN_PASSWORD` onto Keycloak 26's `KC_BOOTSTRAP_ADMIN_*` settings.
+2. **Install Docker buildx** (servers bootstrapped before this change don't have it). The UMS image now builds `security-library` from the access-control-manager repo through a Compose `additional_contexts` entry, which needs BuildKit:
+   ```bash
+   V=$(curl -s https://api.github.com/repos/docker/buildx/releases/latest | grep '"tag_name"' | sed 's/.*"tag_name": "\(.*\)".*/\1/')
+   sudo mkdir -p /usr/local/lib/docker/cli-plugins
+   sudo curl -SL "https://github.com/docker/buildx/releases/download/${V}/buildx-${V}.linux-amd64" -o /usr/local/lib/docker/cli-plugins/docker-buildx
+   sudo chmod +x /usr/local/lib/docker/cli-plugins/docker-buildx
+   docker buildx version
+   ```
+3. Run `scripts/deploy.sh`. It now pulls the new `postgres` and `keycloak` images before building.
+4. In the `system` realm, make sure the `system-manager-service` client has the **kc-admin-api** client scope as a **Default** scope (Clients > system-manager-service > Client scopes). Keycloak 26.8 returns 401 for Admin REST API calls without it. Then restart keycloak-manager (`docker restart km`) and check that `docker logs km` shows the protocol mappers being found or created, with no 401 errors.
+5. `.env.prod` needs no changes: the compose file maps `KEYCLOAK_ADMIN`/`KEYCLOAK_ADMIN_PASSWORD` onto Keycloak 26's `KC_BOOTSTRAP_ADMIN_*` settings.
 
 ---
 

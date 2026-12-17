@@ -17,6 +17,15 @@ curl -SL "https://github.com/docker/compose/releases/download/${COMPOSE_VERSION}
   -o /usr/local/bin/docker-compose
 chmod +x /usr/local/bin/docker-compose
 
+echo "=== Installing Docker buildx (BuildKit; required for additional_contexts in compose) ==="
+BUILDX_VERSION=$(curl -s https://api.github.com/repos/docker/buildx/releases/latest \
+  | grep '"tag_name"' | sed 's/.*"tag_name": "\(.*\)".*/\1/')
+mkdir -p /usr/local/lib/docker/cli-plugins
+curl -SL "https://github.com/docker/buildx/releases/download/${BUILDX_VERSION}/buildx-${BUILDX_VERSION}.linux-amd64" \
+  -o /usr/local/lib/docker/cli-plugins/docker-buildx
+chmod +x /usr/local/lib/docker/cli-plugins/docker-buildx
+docker buildx version
+
 echo "=== Installing Java 17 (for building services) ==="
 dnf install -y java-17-amazon-corretto-devel
 

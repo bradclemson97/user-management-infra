@@ -65,6 +65,9 @@ services:
     restart: unless-stopped
     build:
       context: ../user-management-service
+      # security-library is built from the access-control-manager repo (requires BuildKit)
+      additional_contexts:
+        security-library: ../access-control-manager/security-library
     environment:
       DB_HOST: postgres
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
